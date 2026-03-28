@@ -65,7 +65,7 @@ Starts a standalone server with mock data on port 4200 — perfect for trying it
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DASH_USER` | `admin` | Dashboard username |
-| `DASH_PASS` | `mochi2026!` | Dashboard password |
+| `DASH_PASS` | `changeme` | Dashboard password |
 | `OPENCLAW_WORKSPACE` | `~/.openclaw/workspace` | Path to OpenClaw workspace |
 | `OPENCLAW_BIN` | `openclaw` | OpenClaw CLI binary path |
 | `PORT` | `4100` | Server port |
