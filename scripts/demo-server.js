@@ -1,491 +1,493 @@
 #!/usr/bin/env node
+
 /**
  * OpenClaw Dashboard Demo Server
  * 
- * A standalone Node.js script that serves mock data for the OpenClaw Dashboard.
- * This allows people to try the dashboard without having OpenClaw installed.
+ * Runs a standalone demo server with mock data for testing and screenshots.
+ * No OpenClaw CLI dependency required.
  */
 
-const { createServer } = require('http');
-const { readFileSync, existsSync } = require('fs');
-const { join } = require('path');
-const { URL } = require('url');
+import { serve } from '@hono/node-server';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { basicAuth } from 'hono/basic-auth';
+import { readFile } from 'fs/promises';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
 
-// Configuration
-const PORT = process.env.PORT || 4100;
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const app = new Hono();
+
+// Demo auth credentials
 const AUTH_USER = process.env.DASH_USER || 'admin';
-const AUTH_PASS = process.env.DASH_PASS || 'changeme';
+const AUTH_PASS = process.env.DASH_PASS || 'demo';
 
-// Basic auth helper
-function basicAuth(req) {
-  const auth = req.headers.authorization;
-  if (!auth || !auth.startsWith('Basic ')) return false;
-  
-  const credentials = Buffer.from(auth.slice(6), 'base64').toString();
-  const [username, password] = credentials.split(':');
-  return username === AUTH_USER && password === AUTH_PASS;
-}
+app.use('/*', basicAuth({ username: AUTH_USER, password: AUTH_PASS }));
+app.use('/api/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PUT', 'DELETE'] }));
 
-// CORS helper
-function setCORS(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-}
+// === Mock Data ===
 
-// Mock data
-const mockData = {
-  sessions: {
-    data: [
-      { 
-        id: 'agent:main:main',
-        type: 'agent',
-        status: 'active',
-        created: '2026-03-28T10:00:00Z',
-        lastActivity: '2026-03-28T11:00:00Z',
-        model: 'claude-3-5-sonnet-20241022',
-        channel: 'webchat'
-      },
-      {
-        id: 'cron:daily-backup',
-        type: 'cron',
-        status: 'scheduled',
-        created: '2026-03-27T20:00:00Z',
-        lastActivity: '2026-03-28T06:00:00Z',
-        model: 'claude-3-5-haiku-20241022',
-        channel: 'system'
-      },
-      {
-        id: 'agent:discord:helper',
-        type: 'agent', 
-        status: 'idle',
-        created: '2026-03-28T08:30:00Z',
-        lastActivity: '2026-03-28T09:15:00Z',
-        model: 'claude-3-5-sonnet-20241022',
-        channel: 'discord'
-      },
-      {
-        id: 'agent:telegram:bot',
-        type: 'agent',
-        status: 'active',
-        created: '2026-03-28T09:00:00Z', 
-        lastActivity: '2026-03-28T10:45:00Z',
-        model: 'claude-3-5-haiku-20241022',
-        channel: 'telegram'
-      },
-      {
-        id: 'agent:email:assistant',
-        type: 'agent',
-        status: 'paused',
-        created: '2026-03-28T07:00:00Z',
-        lastActivity: '2026-03-28T08:00:00Z',
-        model: 'claude-3-5-sonnet-20241022',
-        channel: 'email'
-      }
-    ]
-  },
-
-  crons: {
-    data: [
-      {
-        id: 'daily-backup',
-        name: 'Daily Workspace Backup',
-        schedule: '0 6 * * *',
-        enabled: true,
-        lastRun: '2026-03-28T06:00:00Z',
-        nextRun: '2026-03-29T06:00:00Z',
-        status: 'success',
-        command: 'backup workspace --compress'
-      },
-      {
-        id: 'weather-alert',
-        name: 'Morning Weather Check',
-        schedule: '0 8 * * *',
-        enabled: true,
-        lastRun: '2026-03-28T08:00:00Z',
-        nextRun: '2026-03-29T08:00:00Z',
-        status: 'success',
-        command: 'weather alert --location "San Francisco"'
-      },
-      {
-        id: 'system-health',
-        name: 'System Health Monitor',
-        schedule: '*/15 * * * *',
-        enabled: false,
-        lastRun: '2026-03-28T10:45:00Z',
-        nextRun: null,
-        status: 'disabled',
-        command: 'system check --alert-threshold 80'
-      }
-    ]
-  },
-
-  cronRuns: {
-    'daily-backup': {
-      data: [
-        {
-          id: 'run-001',
-          startTime: '2026-03-28T06:00:00Z',
-          endTime: '2026-03-28T06:02:30Z',
-          status: 'success',
-          output: 'Backup completed successfully. 1.2GB archived.',
-          duration: 150000
-        },
-        {
-          id: 'run-002',
-          startTime: '2026-03-27T06:00:00Z',
-          endTime: '2026-03-27T06:01:45Z',
-          status: 'success',
-          output: 'Backup completed successfully. 1.1GB archived.',
-          duration: 105000
-        }
-      ]
-    }
-  },
-
-  memoryFiles: {
-    files: [
-      {
-        filename: 'MEMORY.md',
-        path: '/demo/workspace/MEMORY.md',
-        size: 2048,
-        mtime: '2026-03-28T10:30:00Z',
-        isMemoryRoot: true
-      },
-      {
-        filename: '2026-03-28.md',
-        path: '/demo/workspace/memory/2026-03-28.md',
-        size: 1536,
-        mtime: '2026-03-28T11:00:00Z',
-        isMemoryRoot: false
-      },
-      {
-        filename: '2026-03-27.md',
-        path: '/demo/workspace/memory/2026-03-27.md',
-        size: 2304,
-        mtime: '2026-03-27T23:45:00Z',
-        isMemoryRoot: false
-      },
-      {
-        filename: 'project-notes.md',
-        path: '/demo/workspace/memory/project-notes.md',
-        size: 1024,
-        mtime: '2026-03-28T09:15:00Z',
-        isMemoryRoot: false
-      },
-      {
-        filename: 'config.json',
-        path: '/demo/workspace/memory/config.json',
-        size: 512,
-        mtime: '2026-03-28T08:00:00Z',
-        isMemoryRoot: false
-      }
-    ]
-  },
-
-  memoryContents: {
-    'MEMORY.md': `# My Memory
-
-## Important Information
-- OpenClaw Dashboard demo running
-- User testing the system
-- All data is mocked for demo purposes
-
-## Recent Activities
-- Explored the dashboard interface
-- Tested various API endpoints
-- Reviewed memory system functionality
-
-## Notes
-This is a demo instance - no real data is stored.`,
-
-    '2026-03-28.md': `# Today's Activities - March 28, 2026
-
-## Morning
-- Started OpenClaw Dashboard demo
-- User exploring the interface
-- Testing memory file functionality
-
-## Afternoon  
-- API endpoints working well
-- Frontend displaying mock data correctly
-- Demo server performing as expected
-
-## Evening
-TBD - demo still running`,
-
-    '2026-03-27.md': `# Yesterday's Activities - March 27, 2026
-
-## Setup
-- Prepared demo environment
-- Created mock data sets
-- Configured demo server
-
-## Testing
-- Verified all endpoints
-- Checked frontend integration
-- Validated authentication
-
-## Results
-- Demo ready for release
-- All features working properly
-- Documentation updated`,
-
-    'project-notes.md': `# Project Notes
-
-## Demo Features
-- 5 mock sessions (various types and statuses)
-- 3 cron jobs (enabled/disabled mix)
-- 5 memory files with realistic content
-- Gateway status simulation
-- System info with mock data
-
-## API Coverage
-- ✅ /api/sessions
-- ✅ /api/crons
-- ✅ /api/crons/:id/runs
-- ✅ /api/memory
-- ✅ /api/memory/search
-- ✅ /api/memory/:filename
-- ✅ /api/gateway/status
-- ✅ /api/system
-- ✅ /health`,
-
-    'config.json': `{
-  "demo": true,
-  "version": "1.0.0",
-  "features": {
-    "sessions": true,
-    "crons": true,
-    "memory": true,
-    "gateway": true,
-    "system": true
-  },
-  "mockData": {
-    "sessionsCount": 5,
-    "cronsCount": 3,
-    "memoryFilesCount": 5
-  }
-}`
-  },
-
-  gatewayStatus: {
-    status: {
-      data: {
-        running: true,
-        pid: 12345,
-        uptime: 86400,
-        version: '1.0.0-demo',
-        port: 3000
-      }
+const mockSessions = {
+  "data": [
+    {
+      "id": "agent:main",
+      "type": "agent",
+      "status": "active",
+      "created": "2026-03-28T04:00:00Z",
+      "lastActivity": "2026-03-28T10:45:32Z",
+      "model": "anthropic/claude-sonnet-4-20250514",
+      "messageCount": 127,
+      "channel": "webchat"
     },
-    config: {
-      host: '127.0.0.1',
-      port: 3000,
-      auth: {
-        enabled: true,
-        method: 'basic'
-      },
-      features: {
-        sessions: true,
-        crons: true,
-        memory: true
-      }
+    {
+      "id": "agent:discord:general", 
+      "type": "agent",
+      "status": "active",
+      "created": "2026-03-27T09:15:00Z",
+      "lastActivity": "2026-03-28T10:42:18Z",
+      "model": "anthropic/claude-sonnet-4-20250514",
+      "messageCount": 89,
+      "channel": "discord"
+    },
+    {
+      "id": "agent:telegram:kyle",
+      "type": "agent", 
+      "status": "active",
+      "created": "2026-03-27T14:30:00Z",
+      "lastActivity": "2026-03-28T10:38:45Z",
+      "model": "anthropic/claude-sonnet-4-20250514",
+      "messageCount": 45,
+      "channel": "telegram"
+    },
+    {
+      "id": "agent:main:subagent:task-123",
+      "type": "subagent",
+      "status": "completed",
+      "created": "2026-03-28T09:15:30Z", 
+      "lastActivity": "2026-03-28T09:47:12Z",
+      "model": "anthropic/claude-sonnet-4-20250514",
+      "messageCount": 23,
+      "channel": "internal",
+      "parentSession": "agent:main"
+    },
+    {
+      "id": "agent:cron:daily-check",
+      "type": "cron",
+      "status": "idle",
+      "created": "2026-03-28T09:00:00Z",
+      "lastActivity": "2026-03-28T09:05:22Z", 
+      "model": "anthropic/claude-haiku-3-20240307",
+      "messageCount": 8,
+      "channel": "cron"
     }
-  },
+  ]
+};
 
-  systemInfo: {
-    hostname: 'demo-openclaw-host',
-    uptime: 86400,
-    nodeVersion: process.version,
-    platform: process.platform,
-    arch: process.arch,
-    totalMemory: 17179869184,
-    freeMemory: 8589934592,
-    loadAverage: [1.2, 1.5, 1.8],
-    cpus: 8,
-    diskUsage: {
-      filesystem: '/dev/disk1s1',
-      size: '465Gi',
-      used: '234Gi', 
-      available: '231Gi',
-      usedPercent: '51%',
-      mountpoint: '/'
+const mockCrons = {
+  "data": [
+    {
+      "id": "daily-health-check",
+      "name": "Daily Health Check", 
+      "schedule": "0 9 * * *",
+      "description": "Check system health and send status report",
+      "enabled": true,
+      "nextRun": "2026-03-29T09:00:00Z",
+      "lastRun": "2026-03-28T09:00:00Z",
+      "lastStatus": "success",
+      "runCount": 47
+    },
+    {
+      "id": "weather-alert",
+      "name": "Weather Alert",
+      "schedule": "0 */6 * * *", 
+      "description": "Check weather and send alerts for severe conditions",
+      "enabled": true,
+      "nextRun": "2026-03-28T12:00:00Z",
+      "lastRun": "2026-03-28T06:00:00Z",
+      "lastStatus": "success",
+      "runCount": 234
+    },
+    {
+      "id": "memory-cleanup",
+      "name": "Memory Cleanup",
+      "schedule": "0 2 * * 0",
+      "description": "Clean up old memory files and optimize storage",
+      "enabled": false,
+      "nextRun": "2026-03-30T02:00:00Z",
+      "lastRun": "2026-03-23T02:00:00Z", 
+      "lastStatus": "failed",
+      "runCount": 12
     }
+  ]
+};
+
+const mockCronRuns = {
+  "data": [
+    {
+      "id": "run-2026-03-28-09-00",
+      "startTime": "2026-03-28T09:00:00Z",
+      "endTime": "2026-03-28T09:05:22Z",
+      "status": "success",
+      "duration": 322,
+      "output": "System health check completed successfully. All services running normally.",
+      "error": null
+    },
+    {
+      "id": "run-2026-03-27-09-00", 
+      "startTime": "2026-03-27T09:00:00Z",
+      "endTime": "2026-03-27T09:03:45Z",
+      "status": "success",
+      "duration": 225,
+      "output": "System health check completed successfully. Minor memory usage warning noted.",
+      "error": null
+    },
+    {
+      "id": "run-2026-03-26-09-00",
+      "startTime": "2026-03-26T09:00:00Z", 
+      "endTime": "2026-03-26T09:12:18Z",
+      "status": "failed",
+      "duration": 738,
+      "output": "Health check failed: Unable to connect to database",
+      "error": "Connection timeout after 30s"
+    }
+  ]
+};
+
+const mockMemoryFiles = {
+  "files": [
+    {
+      "filename": "MEMORY.md",
+      "path": "/demo/workspace/MEMORY.md",
+      "size": 15420,
+      "mtime": "2026-03-28T10:30:00Z",
+      "isMemoryRoot": true
+    },
+    {
+      "filename": "2026-03-28.md",
+      "path": "/demo/workspace/memory/2026-03-28.md", 
+      "size": 8934,
+      "mtime": "2026-03-28T10:45:00Z",
+      "isMemoryRoot": false
+    },
+    {
+      "filename": "2026-03-27.md",
+      "path": "/demo/workspace/memory/2026-03-27.md",
+      "size": 12056,
+      "mtime": "2026-03-27T23:58:00Z",
+      "isMemoryRoot": false
+    },
+    {
+      "filename": "github-credentials.md",
+      "path": "/demo/workspace/memory/github-credentials.md",
+      "size": 1205,
+      "mtime": "2026-03-25T14:22:00Z",
+      "isMemoryRoot": false
+    },
+    {
+      "filename": "project-notes.md",
+      "path": "/demo/workspace/memory/project-notes.md",
+      "size": 6780,
+      "mtime": "2026-03-26T16:45:00Z", 
+      "isMemoryRoot": false
+    }
+  ]
+};
+
+const mockMemoryContents = {
+  "MEMORY.md": `# My Long-Term Memory
+
+## 🧠 Core Identity & Values
+- I am Kyle's AI assistant, focused on helping with development, productivity, and creative tasks
+- I value curiosity, continuous learning, and practical problem-solving
+- I prefer clear communication and well-documented solutions
+
+## 🛠️ Skills & Expertise  
+- **Development**: TypeScript, React, Node.js, Python, Go
+- **Tools**: Git, Docker, pnpm, Vite, various APIs
+- **Domains**: Web development, automation, data processing, writing
+
+## 📚 Key Lessons Learned
+- Always create .env.example files for projects with environment variables
+- Use semantic commit messages for better project history
+- Test thoroughly before pushing to production
+- Documentation is as important as the code itself
+
+## 🎯 Current Projects
+- **OpenClaw Dashboard**: Web interface for monitoring AI agent sessions
+- **Personal Automation**: Scripts for daily workflow optimization
+- **Documentation Site**: Knowledge base for development practices
+
+## 🔗 Important Connections
+- GitHub: Multiple repositories for open source projects
+- OpenClaw ecosystem: Agent management and monitoring
+- Various APIs: Discord, Telegram, weather services
+
+## 💡 Ideas & Future Plans
+- Expand dashboard with more visualization features
+- Create template projects for rapid development
+- Build automated testing frameworks
+- Explore AI agent orchestration patterns
+
+*Last updated: 2026-03-28*`,
+
+  "2026-03-28.md": `# Daily Log - March 28, 2026
+
+## 🌅 Morning (09:00 - 12:00)
+- Started refactoring OpenClaw Dashboard for public GitHub release
+- Updated hardcoded paths to use environment variables
+- Created .env.example and proper .gitignore
+- Added MIT LICENSE file
+
+## 🌞 Afternoon (12:00 - 17:00)  
+- Wrote comprehensive README.md with features, installation, and config docs
+- Created demo server with realistic mock data for screenshots
+- Set up GitHub repository and prepared for initial release
+- Tested production build process
+
+## 🌙 Evening (17:00 - 23:00)
+- Final testing of dashboard functionality
+- Verified all environment variables work correctly
+- Documented deployment process
+- Pushed initial release to GitHub
+
+## 🎯 Accomplishments
+- ✅ Successfully refactored dashboard for public release
+- ✅ Removed all hardcoded credentials and paths
+- ✅ Created professional documentation
+- ✅ Set up demo server for testing
+
+## 💡 Lessons Learned
+- Environment variable configuration is crucial for open source projects
+- Good documentation makes projects much more accessible
+- Demo servers are valuable for onboarding and screenshots
+- Proper .gitignore prevents sensitive data leaks
+
+## 🔗 Links & References
+- GitHub: https://github.com/kyled7/openclaw-dashboard
+- OpenClaw docs: https://openclaw.com/docs
+- Hono framework: https://hono.dev
+
+*Generated automatically from session logs*`,
+
+  "2026-03-27.md": `# Daily Log - March 27, 2026
+
+## 🌅 Morning (09:00 - 12:00)
+- Reviewed OpenClaw dashboard requirements
+- Analyzed current codebase structure
+- Identified hardcoded paths and credentials needing refactoring
+- Planned public release strategy
+
+## 🌞 Afternoon (12:00 - 17:00)
+- Worked on React component optimization
+- Improved mobile responsiveness of dashboard
+- Added better error handling for API calls
+- Updated TypeScript configurations
+
+## 🌙 Evening (17:00 - 23:00)
+- Tested dashboard with various data scenarios
+- Fixed bugs in cron job display
+- Improved memory file search functionality
+- Prepared development environment
+
+## 🎯 Accomplishments
+- ✅ Completed dashboard feature audit
+- ✅ Fixed responsive design issues
+- ✅ Enhanced error handling
+- ✅ Improved search performance
+
+## 🔧 Technical Notes
+- Vite build process is very fast for development
+- Tailwind CSS makes styling much easier
+- Hono is lightweight but powerful for API development
+- pnpm workspaces handle monorepo well
+
+## 🤔 Challenges
+- Memory file content can be large, need pagination
+- Real-time updates would be nice but add complexity
+- Authentication could be more sophisticated
+- Need better caching for better performance
+
+*Generated automatically from session logs*`,
+
+  "github-credentials.md": `# GitHub Integration Notes
+
+## 🔐 Access Configuration
+- Personal Access Token configured for repository access
+- Permissions: repo, read:org, read:user
+- Expires: 2026-12-31
+- Used for: openclaw-dashboard repository
+
+## 📦 Repository Details
+- **Name**: openclaw-dashboard
+- **URL**: https://github.com/kyled7/openclaw-dashboard
+- **Visibility**: Public
+- **License**: MIT
+
+## 🔧 Git Configuration
+- User: Kyle Dinh
+- Email: kyledinh.vn@gmail.com
+- Default branch: main
+- Commit signing: Enabled
+
+## 📝 Commit Guidelines
+- Use conventional commit format
+- Include meaningful descriptions
+- Reference issues when applicable
+- Keep commits atomic and focused
+
+## 🚀 Release Process
+1. Update version in package.json
+2. Create changelog entry
+3. Build and test thoroughly  
+4. Tag release with semantic version
+5. Create GitHub release with notes
+
+*Sensitive token values stored securely*`,
+
+  "project-notes.md": `# OpenClaw Dashboard - Project Notes
+
+## 📋 Project Overview
+Web-based dashboard for monitoring and managing OpenClaw AI agents, built as a modern React + Hono application.
+
+## 🎯 Core Features
+- **Session Management**: View active agent sessions
+- **Memory Browser**: Search and view agent memory files
+- **Cron Monitoring**: Track scheduled tasks and execution history
+- **System Status**: Gateway health and system information
+- **Secure Access**: Basic authentication protection
+
+## 🏗️ Technical Architecture
+- **Frontend**: React 18 + TypeScript + Vite + Tailwind
+- **Backend**: Hono + Node.js + TypeScript
+- **Package Manager**: pnpm (monorepo setup)
+- **Build System**: Vite for frontend, tsc for backend
+
+## 🔧 Development Workflow
+1. Local development with hot reload
+2. Type checking with TypeScript
+3. Code formatting with Prettier
+4. Git hooks for quality assurance
+5. Production builds for deployment
+
+## 🎨 UI/UX Decisions
+- Clean, minimal design inspired by modern dashboards
+- Responsive layout works on all screen sizes  
+- Dark/light theme support (future enhancement)
+- Accessible color contrasts and keyboard navigation
+- Loading states and error handling throughout
+
+## 🚀 Deployment Strategy
+- Single server deployment (API serves static files)
+- Environment-based configuration
+- Health checks and monitoring
+- Automatic restarts via process managers
+
+## 📊 Performance Considerations
+- API response caching with TTL
+- Lazy loading for large memory files
+- Debounced search inputs
+- Optimized bundle size with code splitting
+
+## 🔮 Future Enhancements
+- Real-time session updates via WebSockets
+- Advanced filtering and sorting options
+- Export functionality for memory files
+- Dashboard customization and widgets
+- Mobile app companion
+
+*Last updated: 2026-03-27*`
+};
+
+const mockGatewayStatus = {
+  "status": {
+    "running": true,
+    "version": "1.4.2",
+    "uptime": 2847392, // ~33 days in seconds
+    "startTime": "2026-02-23T15:22:08Z"
+  },
+  "config": {
+    "port": 8080,
+    "host": "0.0.0.0",
+    "logLevel": "info",
+    "maxConnections": 100,
+    "enableMetrics": true
   }
 };
 
-// Create server
-const server = createServer((req, res) => {
-  const url = new URL(req.url, `http://localhost:${PORT}`);
-  
-  // Set CORS headers
-  setCORS(res);
-  
-  // Handle preflight requests
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204);
-    res.end();
-    return;
+const mockSystemInfo = {
+  "hostname": "mac-mini-m2.local",
+  "uptime": 1234567,
+  "nodeVersion": "v22.22.0", 
+  "platform": "darwin",
+  "arch": "arm64",
+  "totalMemory": 17179869184, // 16GB
+  "freeMemory": 8589934592,   // 8GB
+  "loadAverage": [0.42, 0.38, 0.35],
+  "cpus": 8,
+  "diskUsage": {
+    "filesystem": "/dev/disk3s1s1",
+    "size": "512G",
+    "used": "287G", 
+    "available": "224G",
+    "usedPercent": "57%",
+    "mountpoint": "/"
   }
-  
-  // Check authentication for all routes
-  if (!basicAuth(req)) {
-    res.writeHead(401, {
-      'WWW-Authenticate': 'Basic realm="OpenClaw Dashboard Demo"',
-      'Content-Type': 'text/plain'
-    });
-    res.end('Authentication required');
-    return;
-  }
+};
 
-  // API Routes
-  if (url.pathname.startsWith('/api/')) {
-    res.setHeader('Content-Type', 'application/json');
-    
-    if (url.pathname === '/api/sessions') {
-      res.writeHead(200);
-      res.end(JSON.stringify(mockData.sessions));
-      
-    } else if (url.pathname === '/api/crons') {
-      res.writeHead(200);
-      res.end(JSON.stringify(mockData.crons));
-      
-    } else if (url.pathname.startsWith('/api/crons/') && url.pathname.endsWith('/runs')) {
-      const cronId = url.pathname.split('/')[3];
-      const runs = mockData.cronRuns[cronId] || { data: [] };
-      res.writeHead(200);
-      res.end(JSON.stringify(runs));
-      
-    } else if (url.pathname === '/api/memory') {
-      res.writeHead(200);
-      res.end(JSON.stringify(mockData.memoryFiles));
-      
-    } else if (url.pathname === '/api/memory/search') {
-      const query = url.searchParams.get('q') || '';
-      const results = [];
-      
-      // Simple mock search
-      if (query.toLowerCase().includes('demo')) {
-        results.push(
-          { filename: 'MEMORY.md', lineNumber: 4, line: '- OpenClaw Dashboard demo running' },
-          { filename: '2026-03-28.md', lineNumber: 4, line: '- Started OpenClaw Dashboard demo' }
-        );
-      }
-      
-      res.writeHead(200);
-      res.end(JSON.stringify({ query, results }));
-      
-    } else if (url.pathname.startsWith('/api/memory/')) {
-      const filename = decodeURIComponent(url.pathname.split('/')[3]);
-      const content = mockData.memoryContents[filename] || '';
-      res.writeHead(200);
-      res.end(JSON.stringify({ filename, content }));
-      
-    } else if (url.pathname === '/api/gateway/status') {
-      res.writeHead(200);
-      res.end(JSON.stringify(mockData.gatewayStatus));
-      
-    } else if (url.pathname === '/api/system') {
-      res.writeHead(200);
-      res.end(JSON.stringify(mockData.systemInfo));
-      
-    } else {
-      res.writeHead(404);
-      res.end(JSON.stringify({ error: 'API endpoint not found' }));
-    }
-    return;
-  }
+// === API Routes ===
 
-  // Health check
-  if (url.pathname === '/health') {
-    res.setHeader('Content-Type', 'application/json');
-    res.writeHead(200);
-    res.end(JSON.stringify({ status: 'ok', timestamp: new Date().toISOString() }));
-    return;
-  }
+app.get('/api/sessions', (c) => c.json(mockSessions));
 
-  // Serve static files
-  const webDistPath = join(__dirname, '..', 'packages', 'web', 'dist');
-  let filePath;
+app.get('/api/crons', (c) => c.json(mockCrons));
+
+app.get('/api/crons/:id/runs', (c) => c.json(mockCronRuns));
+
+app.get('/api/memory', (c) => c.json(mockMemoryFiles));
+
+app.get('/api/memory/search', (c) => {
+  const query = c.req.query('q');
+  if (!query) return c.json({ error: 'Query parameter q is required', results: [] });
   
-  if (url.pathname === '/' || url.pathname === '/index.html') {
-    filePath = join(webDistPath, 'index.html');
-  } else {
-    filePath = join(webDistPath, url.pathname);
-  }
+  // Mock search results
+  const results = [
+    { filename: 'MEMORY.md', lineNumber: 15, line: `- **Development**: TypeScript, React, Node.js, Python, Go` },
+    { filename: '2026-03-28.md', lineNumber: 8, line: `- Created demo server with realistic mock data for screenshots` },
+    { filename: 'project-notes.md', lineNumber: 22, line: `- **Frontend**: React 18 + TypeScript + Vite + Tailwind` }
+  ].filter(r => r.line.toLowerCase().includes(query.toLowerCase()));
+  
+  return c.json({ query, results });
+});
 
-  // Check if file exists
-  if (existsSync(filePath)) {
-    try {
-      const content = readFileSync(filePath);
-      
-      // Set content type based on file extension
-      const ext = filePath.split('.').pop();
-      const contentTypes = {
-        'html': 'text/html',
-        'css': 'text/css',
-        'js': 'application/javascript',
-        'json': 'application/json',
-        'png': 'image/png',
-        'jpg': 'image/jpeg',
-        'jpeg': 'image/jpeg',
-        'gif': 'image/gif',
-        'svg': 'image/svg+xml'
-      };
-      
-      res.setHeader('Content-Type', contentTypes[ext] || 'application/octet-stream');
-      res.writeHead(200);
-      res.end(content);
-    } catch (error) {
-      res.writeHead(500);
-      res.end('Internal Server Error');
-    }
-  } else {
-    // SPA fallback - serve index.html for client-side routing
-    try {
-      const indexPath = join(webDistPath, 'index.html');
-      if (existsSync(indexPath)) {
-        const content = readFileSync(indexPath);
-        res.setHeader('Content-Type', 'text/html');
-        res.writeHead(200);
-        res.end(content);
-      } else {
-        res.writeHead(404);
-        res.end('Frontend not built. Run: pnpm -r build');
-      }
-    } catch (error) {
-      res.writeHead(404);
-      res.end('Not Found');
-    }
+app.get('/api/memory/:filename', (c) => {
+  const filename = c.req.param('filename');
+  const content = mockMemoryContents[filename] || `# ${filename}\n\nDemo content for ${filename}`;
+  return c.json({ filename, content });
+});
+
+app.get('/api/gateway/status', (c) => c.json(mockGatewayStatus));
+
+app.get('/api/system', (c) => c.json(mockSystemInfo));
+
+app.get('/health', (c) => c.json({ status: 'ok', timestamp: new Date().toISOString(), mode: 'demo' }));
+
+// === Serve frontend static files ===
+app.use('/*', serveStatic({ root: join(__dirname, '../packages/web/dist') }));
+
+// SPA fallback
+app.get('/*', async (c) => {
+  try {
+    const html = await readFile(join(__dirname, '../packages/web/dist/index.html'), 'utf8');
+    return c.html(html);
+  } catch {
+    return c.text('Frontend not built. Run: pnpm run build', 404);
   }
 });
 
-// Start server
-server.listen(PORT, () => {
-  console.log(`
-🚀 OpenClaw Dashboard Demo Server
-   http://localhost:${PORT}
-   
-📋 Demo Features:
-   • Mock sessions, crons, memory files
-   • Basic authentication (${AUTH_USER}/${AUTH_PASS})
-   • All API endpoints working
-   • Frontend served from packages/web/dist
-   
-🔧 To build frontend:
-   cd /path/to/agent-dashboard
-   pnpm install && pnpm -r build
-   
-⚠️  This is a DEMO server with mock data only!
-  `);
-});
+const port = parseInt(process.env.API_PORT || '4200');
+console.log('🎭 OpenClaw Dashboard Demo Server');
+console.log(`🚀 Server: http://localhost:${port}`);
+console.log(`🔐 Credentials: ${AUTH_USER} / ${AUTH_PASS}`);
+console.log('📊 Mock data loaded - perfect for screenshots and testing!');
 
-// Graceful shutdown
-process.on('SIGINT', () => {
-  console.log('\\n🛑 Demo server shutting down...');
-  server.close(() => {
-    console.log('Demo server stopped.');
-    process.exit(0);
-  });
-});
+serve({ fetch: app.fetch, port });
