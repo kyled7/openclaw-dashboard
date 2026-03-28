@@ -19,7 +19,7 @@ export function useApi<T = any>(endpoint: string): ApiResponse<T> {
     try {
       setLoading(true);
       setError(null);
-      const response = await fetch(`${API_BASE}${endpoint}`);
+      const response = await fetch(`${API_BASE}${endpoint}`, { credentials: 'include' });
       const result = await response.json();
       setData(result);
     } catch (err: any) {
@@ -42,6 +42,6 @@ export function useApi<T = any>(endpoint: string): ApiResponse<T> {
 }
 
 export async function apiCall<T>(endpoint: string): Promise<T> {
-  const response = await fetch(`${API_BASE}${endpoint}`);
+  const response = await fetch(`${API_BASE}${endpoint}`, { credentials: 'include' });
   return response.json();
 }

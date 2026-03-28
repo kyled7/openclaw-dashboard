@@ -31,8 +31,8 @@ app.use('/api/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PUT', 'DELE
 const mockSessions = {
   "data": [
     {
-      "id": "agent:main",
-      "type": "agent",
+      "key": "agent:main",
+      "kind": "agent",
       "status": "active",
       "created": "2026-03-28T04:00:00Z",
       "lastActivity": "2026-03-28T10:45:32Z",
@@ -41,8 +41,8 @@ const mockSessions = {
       "channel": "webchat"
     },
     {
-      "id": "agent:discord:general", 
-      "type": "agent",
+      "key": "agent:discord:general", 
+      "kind": "agent",
       "status": "active",
       "created": "2026-03-27T09:15:00Z",
       "lastActivity": "2026-03-28T10:42:18Z",
@@ -51,8 +51,8 @@ const mockSessions = {
       "channel": "discord"
     },
     {
-      "id": "agent:telegram:kyle",
-      "type": "agent", 
+      "key": "agent:telegram:kyle",
+      "kind": "agent", 
       "status": "active",
       "created": "2026-03-27T14:30:00Z",
       "lastActivity": "2026-03-28T10:38:45Z",
@@ -61,8 +61,8 @@ const mockSessions = {
       "channel": "telegram"
     },
     {
-      "id": "agent:main:subagent:task-123",
-      "type": "subagent",
+      "key": "agent:main:subagent:task-123",
+      "kind": "subagent",
       "status": "completed",
       "created": "2026-03-28T09:15:30Z", 
       "lastActivity": "2026-03-28T09:47:12Z",
@@ -72,8 +72,8 @@ const mockSessions = {
       "parentSession": "agent:main"
     },
     {
-      "id": "agent:cron:daily-check",
-      "type": "cron",
+      "key": "agent:cron:daily-check",
+      "kind": "cron",
       "status": "idle",
       "created": "2026-03-28T09:00:00Z",
       "lastActivity": "2026-03-28T09:05:22Z", 
@@ -472,12 +472,12 @@ app.get('/api/system', (c) => c.json(mockSystemInfo));
 app.get('/health', (c) => c.json({ status: 'ok', timestamp: new Date().toISOString(), mode: 'demo' }));
 
 // === Serve frontend static files ===
-app.use('/*', serveStatic({ root: join(__dirname, '../packages/web/dist') }));
+app.use('/*', serveStatic({ root: 'packages/web/dist' }));
 
 // SPA fallback
 app.get('/*', async (c) => {
   try {
-    const html = await readFile(join(__dirname, '../packages/web/dist/index.html'), 'utf8');
+    const html = await readFile('packages/web/dist/index.html', 'utf8');
     return c.html(html);
   } catch {
     return c.text('Frontend not built. Run: pnpm run build', 404);
